@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { Lead, normalizePhone, LEAD_SOURCES, LEAD_STATUSES } from '../models/Lead.js';
@@ -734,13 +735,19 @@ export const updateLead = asyncHandler(async(req, res) => {
         }
     }
 
-    // Admin can re-assign owner
-    if (req.user.role === 'admin' && req.body.owner) {
+    // Admin can re-assign owner. Failures are reported instead of being silently
+    // ignored — previously a bad/missing owner still returned "Lead updated".
+    if (req.body.owner && String(req.body.owner) !== String(lead.owner)) {
+        if (req.user.role !== 'admin') throw new ApiError(403, 'Only an admin can re-assign a lead');
+        if (!mongoose.Types.ObjectId.isValid(String(req.body.owner))) {
+            throw new ApiError(400, `Invalid owner id "${req.body.owner}"`);
+        }
         const { User } = await
         import ('../models/User.js');
         // Re-assignment is restricted to users within the same company.
         const u = await User.findOne({ _id: req.body.owner, company: lead.company });
-        if (u && String(u._id) !== String(lead.owner)) {
+        if (!u) throw new ApiError(400, 'Selected owner was not found in this company');
+        if (String(u._id) !== String(lead.owner)) {
             changes.push({ field: 'owner', from: lead.ownerName || null, to: u.name });
             lead.owner = u._id;
             lead.ownerName = u.name;
