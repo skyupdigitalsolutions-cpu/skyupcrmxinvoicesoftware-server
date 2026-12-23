@@ -97,6 +97,18 @@ const companySchema = new mongoose.Schema(
       webhookSecret:  { type: String, default: '', trim: true, select: false },
       defaultCountry: { type: String, default: 'UAE', trim: true },
       defaultOwner:   { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      // ── Outbound: push CRM events to SensyTalk ──────────────────────────────
+      // When set, the server POSTs event payloads (invoice created, order placed,
+      // payment received, delivery status change) to this SensyTalk webhook URL
+      // so the chatbot flow can send WhatsApp notifications to the customer.
+      outboundWebhookUrl: { type: String, default: '', trim: true },
+      // Per-event toggles — all default to true once a URL is set.
+      events: {
+        onOrderCreated:   { type: Boolean, default: true },
+        onInvoiceCreated: { type: Boolean, default: true },
+        onPaymentReceived:{ type: Boolean, default: true },
+        onDeliveryUpdate: { type: Boolean, default: true },
+      },
     },
     // ── Subscription / billing ────────────────────────────────────────────────
     subscription: {
