@@ -8,6 +8,7 @@ import { Counter } from '../models/Counter.js';
 import { tenantScope, tenantCompanyId } from '../middleware/auth.js';
 import { ensureBuyerForOrder, revokeBuyerForCancelledOrder } from '../utils/orderBuyer.js';
 import { planTallyChange, saveWithTally } from '../utils/tallySync.js';
+import { fireOrderCreated, fireDeliveryUpdate } from '../utils/sensyWebhook.js';
 
 // Scope = company (tenant) + role. Sales see only their own orders; admins see
 // their whole company; developer sees all (or one company via ?company=).
@@ -153,6 +154,9 @@ export const createOrder = asyncHandler(async(req, res) => {
         console.error(`[order] #${order.orderNo}: could not mark lead as Buyer:`, err.message);
     }
 
+    // Fire SensyTalk webhook (non-blocking)
+    fireOrderCreated(companyId, order).catch(() => {});
+
     res.status(201).json({ success: true, order });
 });
 
@@ -201,6 +205,10 @@ export const updateStatus = asyncHandler(async(req, res) => {
             byName: req.user.name,
         });
         await order.save();
+
+        // Fire SensyTalk delivery update (non-blocking)
+        fireDeliveryUpdate(order.company, order, req.body.status, req.body.note || '').catch(() => {});
+
         return res.json({ success: true, order });
     }
 
@@ -227,6 +235,11 @@ export const updateStatus = asyncHandler(async(req, res) => {
         else if (!isCancelled && wasCancelled) await ensureBuyerForOrder(order, { byUser: req.user });
     } catch (err) {
         console.error(`[order] #${order.orderNo}: could not update Buyer after status change:`, err.message);
+    }
+
+    // Fire SensyTalk delivery update for non-cancelled status changes (non-blocking)
+    if (DELIVERY_STATUSES.includes(req.body.status)) {
+        fireDeliveryUpdate(order.company, order, req.body.status, req.body.note || '').catch(() => {});
     }
 
     res.json({ success: true, order });
