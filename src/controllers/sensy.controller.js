@@ -145,6 +145,7 @@ export const getSensySettings = asyncHandler(async (req, res) => {
   if (!company) throw new ApiError(404, 'Company not found');
 
   const s = company.sensy || {};
+  const ev = s.events || {};
   res.json({
     success: true,
     settings: {
@@ -154,32 +155,58 @@ export const getSensySettings = asyncHandler(async (req, res) => {
       webhookUrl:     s.webhookSecret
         ? `${process.env.API_BASE_URL || ''}/api/sensy/webhook?secret=${s.webhookSecret}`
         : '',
+      // Outbound (CRM → SensyTalk)
+      outboundWebhookUrl: s.outboundWebhookUrl || '',
+      events: {
+        onOrderCreated:    ev.onOrderCreated !== false,
+        onInvoiceCreated:  ev.onInvoiceCreated !== false,
+        onPaymentReceived: ev.onPaymentReceived !== false,
+        onDeliveryUpdate:  ev.onDeliveryUpdate !== false,
+      },
     },
   });
 });
 
 // ── PATCH /api/sensy/settings — save sensy config ────────────────────────────
 export const setSensySettings = asyncHandler(async (req, res) => {
-  const { webhookSecret, defaultCountry, defaultOwner } = req.body;
+  const { webhookSecret, defaultCountry, defaultOwner, outboundWebhookUrl, events } = req.body;
   const company = await Company.findById(req.user.company);
   if (!company) throw new ApiError(404, 'Company not found');
 
+  // Preserve existing values and merge in updates
+  const existing = company.sensy || {};
   company.sensy = {
-    webhookSecret:  String(webhookSecret  || '').trim(),
-    defaultCountry: String(defaultCountry || 'UAE').trim(),
-    defaultOwner:   defaultOwner || null,
+    webhookSecret:      String(webhookSecret  ?? existing.webhookSecret  ?? '').trim(),
+    defaultCountry:     String(defaultCountry ?? existing.defaultCountry ?? 'UAE').trim(),
+    defaultOwner:       defaultOwner ?? existing.defaultOwner ?? null,
+    outboundWebhookUrl: String(outboundWebhookUrl ?? existing.outboundWebhookUrl ?? '').trim(),
+    events: {
+      onOrderCreated:    events?.onOrderCreated   ?? existing.events?.onOrderCreated   ?? true,
+      onInvoiceCreated:  events?.onInvoiceCreated  ?? existing.events?.onInvoiceCreated  ?? true,
+      onPaymentReceived: events?.onPaymentReceived ?? existing.events?.onPaymentReceived ?? true,
+      onDeliveryUpdate:  events?.onDeliveryUpdate  ?? existing.events?.onDeliveryUpdate  ?? true,
+    },
   };
+  company.markModified('sensy');
   await company.save();
 
+  const s = company.sensy;
   res.json({
     success: true,
     settings: {
-      webhookSecret:  company.sensy.webhookSecret,
-      defaultCountry: company.sensy.defaultCountry,
-      defaultOwner:   company.sensy.defaultOwner,
-      webhookUrl:     company.sensy.webhookSecret
-        ? `${process.env.API_BASE_URL || ''}/api/sensy/webhook?secret=${company.sensy.webhookSecret}`
+      webhookSecret:      s.webhookSecret,
+      defaultCountry:     s.defaultCountry,
+      defaultOwner:       s.defaultOwner,
+      webhookUrl:         s.webhookSecret
+        ? `${process.env.API_BASE_URL || ''}/api/sensy/webhook?secret=${s.webhookSecret}`
         : '',
+      outboundWebhookUrl: s.outboundWebhookUrl || '',
+      events: {
+        onOrderCreated:    s.events?.onOrderCreated !== false,
+        onInvoiceCreated:  s.events?.onInvoiceCreated !== false,
+        onPaymentReceived: s.events?.onPaymentReceived !== false,
+        onDeliveryUpdate:  s.events?.onDeliveryUpdate !== false,
+      },
     },
   });
 });
