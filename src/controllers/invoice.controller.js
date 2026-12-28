@@ -9,6 +9,7 @@ import { generateInvoicePdf } from '../utils/invoicePdf.js';
 import { uploadPdfToCloudinary, deletePdfFromCloudinary } from '../utils/cloudinary.js';
 import { tenantScope, tenantCompanyId } from '../middleware/auth.js';
 import { phoneSearchCandidates } from '../utils/phone.js';
+import { fireInvoiceCreated, firePaymentReceived } from '../utils/sensyWebhook.js';
 
 // Sales users only ever touch invoices they created; admin/developer see the
 // whole tenant. Applied to reads AND mutations so a salesperson can neither
@@ -221,6 +222,9 @@ export const convertOrder = asyncHandler(async(req, res) => {
         console.error(`[invoice] Background PDF upload failed for invoice ${invoice._id} (INV-${invoice.invoiceNo}):`, err.message)
     );
 
+    // Fire SensyTalk webhook (non-blocking)
+    fireInvoiceCreated(companyId, invoice, order).catch(() => {});
+
     res.status(201).json({ success: true, invoice });
 });
 
@@ -332,6 +336,11 @@ export const recordPayment = asyncHandler(async (req, res) => {
     inv.paymentStatus = inv.due <= 0 ? 'Paid' : totalPaid > 0 ? 'Partial' : 'Unpaid';
 
     await inv.save();
+
+    // Fire SensyTalk payment webhook (non-blocking)
+    const lastPayment = inv.payments[inv.payments.length - 1];
+    firePaymentReceived(inv.company, inv, lastPayment).catch(() => {});
+
     res.json({ success: true, invoice: inv });
 });
 
